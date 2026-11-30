@@ -9,7 +9,9 @@ import com.hmdp.service.IVoucherOrderService;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.hmdp.utils.RedisIdWorker;
 import com.hmdp.utils.UserHolder;
+import org.springframework.aop.framework.AopContext;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.Resource;
 import java.time.LocalDateTime;
@@ -47,22 +49,58 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         if (voucher.getStock() < 1) {
             return Result.fail("库存不足！");
         }
-        // 5.扣库存
+
+        Long userId = UserHolder.getUser().getId();
+        synchronized (userId.toString().intern()) {
+            // 拿到当前对象的代理，通过代理调用 → 事务才会生效
+            IVoucherOrderService proxy = (IVoucherOrderService) AopContext.currentProxy();
+            return proxy.createVoucherOrder(voucherId);
+        }
+
+//        // 5.扣库存
+//        boolean success = seckillVoucherService.update()
+//                .setSql("stock = stock - 1")
+//                .eq("voucher_id", voucherId)
+//                .gt("stock",0)
+//                .update();
+//        if (!success) {
+//            return Result.fail("库存不足！");
+//        }
+//        // 6.创建订单
+//        VoucherOrder order = new VoucherOrder();
+//        long orderId = redisIdWorker.nextId("order");
+//        order.setId(orderId);
+//        order.setUserId(UserHolder.getUser().getId());
+//        order.setVoucherId(voucherId);
+//        save(order);
+//
+//        return Result.ok(orderId);
+    }
+
+    @Override
+    @Transactional
+    public Result createVoucherOrder(Long voucherId) {
+        Long userId = UserHolder.getUser().getId();
+        // 1.一人一单判断
+        int count = query().eq("user_id", userId).eq("voucher_id", voucherId).count();
+        if (count > 0) {
+            return Result.fail("用户已经购买过一次！");
+        }
+        // 2.扣库存（乐观锁）
         boolean success = seckillVoucherService.update()
                 .setSql("stock = stock - 1")
                 .eq("voucher_id", voucherId)
+                .gt("stock", 0)
                 .update();
         if (!success) {
             return Result.fail("库存不足！");
         }
-        // 6.创建订单
+        // 3.创建订单
         VoucherOrder order = new VoucherOrder();
-        long orderId = redisIdWorker.nextId("order");
-        order.setId(orderId);
-        order.setUserId(UserHolder.getUser().getId());
+        order.setId(redisIdWorker.nextId("order"));
+        order.setUserId(userId);
         order.setVoucherId(voucherId);
         save(order);
-
-        return Result.ok(orderId);
+        return Result.ok(order.getId());
     }
 }
