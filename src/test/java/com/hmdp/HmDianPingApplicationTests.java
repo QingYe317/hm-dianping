@@ -6,12 +6,15 @@ import com.hmdp.service.impl.ShopServiceImpl;
 import com.hmdp.utils.RedisIdWorker;
 import com.hmdp.utils.UserHolder;
 import org.junit.jupiter.api.Test;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import javax.annotation.Resource;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 @SpringBootTest
 class HmDianPingApplicationTests {
@@ -22,6 +25,8 @@ class HmDianPingApplicationTests {
     private RedisIdWorker redisIdWorker;
     @Resource
     private IVoucherOrderService voucherOrderService;
+    @Resource
+    private RedissonClient redissonClient;
 
     private ExecutorService es = Executors.newFixedThreadPool(500);
 
@@ -84,5 +89,19 @@ class HmDianPingApplicationTests {
         pool.shutdown();
     }
 
+    @Test
+    void testRedisson() throws Exception {
+        // 1.获取锁（可重入），给锁起个名
+        RLock lock = redissonClient.getLock("anyLock");
+        // 2.尝试获取锁：最多等 1 秒，锁 10 秒后自动释放
+        boolean isLock = lock.tryLock(1, 10, TimeUnit.SECONDS);
+        if (isLock) {
+            try {
+                System.out.println("执行业务");
+            } finally {
+                lock.unlock();
+            }
+        }
+    }
 
 }
