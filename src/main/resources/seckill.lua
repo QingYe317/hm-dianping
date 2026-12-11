@@ -25,5 +25,7 @@ end
 redis.call('incrby', stockKey, -1)
 redis.call('sadd', orderKey, userId)
 
--- 3.4 返回 0 表示成功
+-- 3.4 发送消息到队列，交给后台线程下单
+-- XADD stream.orders * userId 10 voucherId 5 id 123456789
+redis.call('xadd', 'stream.orders', '*', 'userId', userId, 'voucherId', voucherId, 'id', orderId)
 return 0
