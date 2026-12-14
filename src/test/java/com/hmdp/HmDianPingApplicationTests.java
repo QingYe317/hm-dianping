@@ -142,4 +142,28 @@ class HmDianPingApplicationTests {
         }
     }
 
+    @Test
+    void testHyperLogLog() {
+        String[] values = new String[1000];
+        int j = 0;
+        // 插入 100 万个不同的值
+        for (int i = 0; i < 1000000; i++) {
+            j = i % 1000;
+            values[j] = "user_" + i;
+            if (j == 999) {
+                // 每攒够 1000 个批量发一次（减少网络往返）
+                stringRedisTemplate.opsForHyperLogLog().add("hl2", values);
+            }
+        }
+        // 统计
+        Long count = stringRedisTemplate.opsForHyperLogLog().size("hl2");
+        System.out.println("count = " + count);   // 大概是 997593 左右，误差 < 0.81%
+    }
+
+    @Test
+    void testHyperLogLogMemory() {
+        // 看内存占用
+        // redis-cli MEMORY USAGE hl2  → 约 12KB
+    }
+
 }
