@@ -27,4 +27,6 @@ public interface IBlogService extends IService<Blog> {
 
     Result queryMyBlog(Integer current);
 
+    Result queryBlogOfFollow(Long max, Integer offset);
+
 }
