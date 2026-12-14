@@ -11,14 +11,19 @@ import com.hmdp.entity.User;
 import com.hmdp.mapper.UserMapper;
 import com.hmdp.service.IUserService;
 import com.hmdp.utils.RegexUtils;
+import com.hmdp.utils.UserHolder;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.connection.BitFieldSubCommands;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
 import javax.servlet.http.HttpSession;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -103,6 +108,66 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         user.setNickName(USER_NICK_NAME_PREFIX + RandomUtil.randomString(10));
         save(user);
         return user;
+    }
+
+    @Override
+    public Result sign() {
+        // 1.当前用户
+        Long userId = UserHolder.getUser().getId();
+        // 2.当前时间
+        LocalDateTime now = LocalDateTime.now();
+        // 3.拼 key：sign:5:202611
+        String keySuffix = now.format(DateTimeFormatter.ofPattern(":yyyyMM"));
+        String key = USER_SIGN_KEY + userId + keySuffix;
+        // 4.今天是几号（1~31）
+        int dayOfMonth = now.getDayOfMonth();
+        // 5.把对应位置 1（注意 -1，因为 offset 从 0 开始）
+        stringRedisTemplate.opsForValue().setBit(key, dayOfMonth - 1, true);
+        return Result.ok();
+    }
+
+    @Override
+    public Result signCount() {
+        Long userId = UserHolder.getUser().getId();
+        LocalDateTime now = LocalDateTime.now();
+        String keySuffix = now.format(DateTimeFormatter.ofPattern(":yyyyMM"));
+        String key = USER_SIGN_KEY + userId + keySuffix;
+        int dayOfMonth = now.getDayOfMonth();
+
+        // 1.取本月 1 号到今天的所有签到记录，返回十进制数字
+        //    BITFIELD key GET u{dayOfMonth} 0
+        List<Long> result = stringRedisTemplate.opsForValue().bitField(
+                key,
+                BitFieldSubCommands.create()
+                        .get(BitFieldSubCommands.BitFieldType.unsigned(dayOfMonth))
+                        .valueAt(0)
+        );
+        if (result == null || result.isEmpty()) {
+            return Result.ok(0);
+        }
+        Long num = result.get(0);
+        if (num == null || num == 0) {
+            return Result.ok(0);     // 一天都没签
+        }
+
+        // 2.逐位判断
+        int count = 0;
+        while (true) {
+            // 2.1 取最低位
+            if ((num & 1) == 0) {
+                // 为 0 → 没签到 → 连续中断
+                break;
+            } else {
+                count++;
+            }
+            // 2.2 右移一位（>>> 是无符号右移，高位补 0）
+            num >>>= 1;
+            // 2.3 全部位都数完了，退出（防止死循环）
+            if (num == 0) {
+                break;
+            }
+        }
+        return Result.ok(count);
     }
 
 }
